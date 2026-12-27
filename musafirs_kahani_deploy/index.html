@@ -196,6 +196,10 @@
       </nav>
 
       <div class="flex items-center gap-2 shrink-0">
+        <button id="notifBellBtn" type="button" title="Notifications & Share Requests" class="relative inline-flex items-center justify-center p-2 rounded-xl text-gray-200 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 transition cursor-pointer">
+          <i data-lucide="bell" class="w-4 h-4"></i>
+          <span id="notifBadge" class="hidden absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center shadow-lg">0</span>
+        </button>
         <button id="playStoryBtn" type="button" class="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-gray-200 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 px-3 py-2 rounded-xl transition cursor-pointer">
           <i data-lucide="play" class="w-4 h-4 text-amber-400"></i>
           <span class="hidden lg:inline">Play Story</span>
@@ -217,6 +221,32 @@
       </div>
     </div>
   </header>
+  <!-- Notifications Modal (Share Requests) -->
+  <div id="notifModal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-start sm:items-center justify-center p-4 pt-16 sm:pt-4 modal-fade">
+    <div class="w-full max-w-md rounded-2xl bg-[#141821] border border-white/10 shadow-2xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <div class="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center">
+            <i data-lucide="bell" class="w-4 h-4 text-amber-400"></i>
+          </div>
+          <div>
+            <h2 class="text-sm font-bold text-white">Notifications</h2>
+            <p class="text-[11px] text-gray-400">Accept share requests to unlock friends' memories</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button id="notifRefreshBtn" type="button" title="Refresh notifications" class="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition cursor-pointer">
+            <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+          </button>
+          <button id="closeNotifModalBtn" type="button" title="Close" class="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition cursor-pointer">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+      <div id="notifList" class="p-4 max-h-[65vh] overflow-y-auto space-y-3"></div>
+    </div>
+  </div>
+
 
   <!-- Main Content -->
   <main class="max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-7">
@@ -1553,7 +1583,8 @@ create table if not exists public.musafirs_kahani_invites (
           if (!memOwner) return false;
           const matchingInvs = incomingInvites.filter((i) =>
             (i.ownerEmail || '').toLowerCase() === memOwner &&
-            (i.email || '').toLowerCase() === myEmail
+            (i.email || '').toLowerCase() === myEmail &&
+            (i.status || 'pending') === 'accepted'
           );
           if (matchingInvs.length === 0) return false;
           return matchingInvs.some((inv) => {
@@ -1972,9 +2003,11 @@ create table if not exists public.musafirs_kahani_invites (
           const payload = {
             token: inv.token,
             owner_email: (inv.ownerEmail || authUser.email).toLowerCase(),
+            owner_name: inv.ownerName || authUser.name || authUser.email,
             email: (inv.email || '').toLowerCase(),
             name: inv.name || '',
             scope: inv.scope || 'all',
+            status: inv.status || 'pending',
             allowed_trips: inv.allowedTrips || [],
             allowed_ids: inv.allowedIds || [],
             message: inv.message || '',
@@ -2016,12 +2049,15 @@ create table if not exists public.musafirs_kahani_invites (
           const rows = await res.json();
           if (Array.isArray(rows)) {
             const myEmail = authUser.email.toLowerCase();
+            const prevPending = new Set(incomingInvites.filter((x) => (x.status || 'pending') === 'pending').map((x) => x.token));
             const mapped = rows.map((r) => ({
               token: r.token,
               ownerEmail: (r.owner_email || '').toLowerCase(),
+              ownerName: r.owner_name || r.owner_email || '',
               email: (r.email || '').toLowerCase(),
               name: r.name || '',
               scope: r.scope || 'all',
+              status: r.status || 'pending',
               allowedTrips: Array.isArray(r.allowed_trips) ? r.allowed_trips : [],
               allowedIds: Array.isArray(r.allowed_ids) ? r.allowed_ids : [],
               message: r.message || '',
@@ -2029,15 +2065,20 @@ create table if not exists public.musafirs_kahani_invites (
             }));
             const ownRemote = mapped.filter((x) => x.ownerEmail === myEmail);
             incomingInvites = mapped.filter((x) => x.email === myEmail && x.ownerEmail && x.ownerEmail !== myEmail);
+            const newPending = incomingInvites.filter((x) => x.status === 'pending' && !prevPending.has(x.token));
+            if (newPending.length > 0 && window._notifPollReady) {
+              showToast(`New share request from ${newPending[0].ownerName || newPending[0].ownerEmail}! Check the bell icon.`);
+            }
             const byTok = new Map(ownRemote.map((x) => [x.token, x]));
             for (const loc of invites) {
               if ((loc.ownerEmail || myEmail).toLowerCase() === myEmail && !byTok.has(loc.token)) {
-                byTok.set(loc.token, { ...loc, ownerEmail: myEmail });
+                byTok.set(loc.token, { ...loc, ownerEmail: myEmail, status: loc.status || 'pending' });
               }
             }
             invites = Array.from(byTok.values());
             saveInvites();
             renderInvitesList();
+            updateNotifUI();
             return true;
           }
           return false;
@@ -2092,6 +2133,114 @@ create table if not exists public.musafirs_kahani_invites (
           return false;
         }
       }
+
+      async function respondToInvite(token, newStatus) {
+        const { url, key } = getSupabaseBase();
+        if (!url || !key || !token) return;
+        try {
+          const res = await fetch(`${url}/rest/v1/musafirs_kahani_invites?token=eq.${encodeURIComponent(token)}`, {
+            method: 'PATCH',
+            headers: getAuthHeaders(key, { 'Content-Type': 'application/json', Prefer: 'return=representation' }),
+            body: JSON.stringify({ status: newStatus })
+          });
+          if (!res.ok) {
+            const txt = await res.text().catch(() => '');
+            showToast(`Could not update request (${res.status}). Run the Notifications SQL in Supabase.`);
+            return;
+          }
+          const target = incomingInvites.find((x) => x.token === token);
+          if (target) target.status = newStatus;
+          updateNotifUI();
+          if (newStatus === 'accepted') {
+            showToast('Request accepted! Loading shared memories...');
+            await pullFromSupabase();
+            renderGallery();
+            if (currentView === 'trips') renderTrips();
+            if (currentView === 'timeline') renderTimeline();
+          } else {
+            renderGallery();
+            showToast('Request declined.');
+          }
+        } catch {
+          showToast('Network error updating request.');
+        }
+      }
+
+      function updateNotifUI() {
+        const pending = incomingInvites.filter((x) => (x.status || 'pending') === 'pending');
+        const badge = document.getElementById('notifBadge');
+        if (badge) {
+          badge.textContent = String(pending.length);
+          badge.classList.toggle('hidden', pending.length === 0);
+        }
+        renderNotifications();
+      }
+
+      function renderNotifications() {
+        const listEl = document.getElementById('notifList');
+        if (!listEl) return;
+        if (incomingInvites.length === 0) {
+          listEl.innerHTML = `<div class="text-center py-8 px-4 rounded-xl border border-dashed border-white/10 bg-black/20">
+            <i data-lucide="bell-off" class="w-6 h-6 text-gray-500 mx-auto mb-2"></i>
+            <p class="text-xs font-medium text-gray-300">No share requests yet</p>
+            <p class="text-[11px] text-gray-500 mt-1">When a friend shares their trip memories with your Gmail, their request will appear here for you to Accept.</p>
+          </div>`;
+          refreshIcons();
+          return;
+        }
+        const sorted = [...incomingInvites].sort((a, b) => {
+          const rank = (s) => s === 'pending' ? 0 : (s === 'accepted' ? 1 : 2);
+          return rank(a.status) - rank(b.status);
+        });
+        listEl.innerHTML = sorted.map((inv) => {
+          const st = inv.status || 'pending';
+          const sender = inv.ownerName || inv.ownerEmail || 'Friend';
+          const pill = st === 'accepted'
+            ? '<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Accepted</span>'
+            : st === 'declined'
+            ? '<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-red-500/15 text-red-300 border border-red-500/30">Declined</span>'
+            : '<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">Pending</span>';
+          const actions = st === 'pending'
+            ? `<div class="flex items-center gap-2 pt-2">
+                 <button type="button" data-notif-accept="${escapeHtml(inv.token)}" class="flex-1 inline-flex items-center justify-center gap-1.5 text-xs font-semibold py-2 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-gray-950 transition cursor-pointer">
+                   <i data-lucide="check" class="w-3.5 h-3.5"></i> Accept &amp; View
+                 </button>
+                 <button type="button" data-notif-decline="${escapeHtml(inv.token)}" class="inline-flex items-center justify-center gap-1 text-xs font-semibold py-2 px-3 rounded-xl bg-white/5 hover:bg-red-500/20 text-gray-300 hover:text-red-300 border border-white/10 transition cursor-pointer">
+                   <i data-lucide="x" class="w-3.5 h-3.5"></i> Decline
+                 </button>
+               </div>`
+            : st === 'accepted'
+            ? `<div class="flex items-center justify-between pt-2">
+                 <span class="text-[11px] text-emerald-300/90">Shared memories unlocked in your gallery</span>
+                 <button type="button" data-notif-decline="${escapeHtml(inv.token)}" class="text-[11px] text-gray-400 hover:text-red-300 underline cursor-pointer">Remove</button>
+               </div>`
+            : `<div class="flex items-center justify-between pt-2">
+                 <span class="text-[11px] text-gray-500">You declined this share</span>
+                 <button type="button" data-notif-accept="${escapeHtml(inv.token)}" class="text-[11px] text-amber-300 hover:text-amber-200 underline cursor-pointer">Accept instead</button>
+               </div>`;
+          return `
+            <div class="rounded-xl bg-black/30 border ${st === 'pending' ? 'border-amber-500/35' : 'border-white/10'} p-3.5 space-y-1.5">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="text-xs font-semibold text-white truncate">${escapeHtml(sender)}</div>
+                  <div class="text-[11px] text-gray-400 truncate">${escapeHtml(inv.ownerEmail)}</div>
+                </div>
+                ${pill}
+              </div>
+              <p class="text-xs text-gray-200">Wants to share <span class="font-semibold text-amber-300">${escapeHtml(scopeSummary(inv))}</span> with you.</p>
+              ${inv.message ? `<p class="text-[11px] text-gray-400 italic">"${escapeHtml(inv.message)}"</p>` : ''}
+              ${actions}
+            </div>`;
+        }).join('');
+        listEl.querySelectorAll('[data-notif-accept]').forEach((b) => {
+          b.addEventListener('click', () => respondToInvite(b.getAttribute('data-notif-accept'), 'accepted'));
+        });
+        listEl.querySelectorAll('[data-notif-decline]').forEach((b) => {
+          b.addEventListener('click', () => respondToInvite(b.getAttribute('data-notif-decline'), 'declined'));
+        });
+        refreshIcons();
+      }
+
       function buildInviteUrl(token) {
         try {
           const base = window.location.origin && window.location.origin !== 'null'
@@ -2140,7 +2289,7 @@ Sign in with this email (${inv.email}) to view and listen.`;
       function renderAccessView(selectedTrips, selectedIds) {
         const tripSet = new Set(selectedTrips || []);
         const idSet = new Set(selectedIds || []);
-        const trips = Array.from(new Set(memories.map((m) => m.trip))).filter(Boolean);
+        const ownMems = memories.filter(isOwnMemory); const trips = Array.from(new Set(ownMems.map((m) => m.trip))).filter(Boolean);
         document.getElementById('invTripsPicker').innerHTML = trips.length
           ? trips.map((t) => `
               <label class="flex items-center gap-2.5 text-xs text-gray-200 cursor-pointer py-1">
@@ -2149,8 +2298,8 @@ Sign in with this email (${inv.email}) to view and listen.`;
               </label>`).join('')
           : '<p class="text-[11px] text-gray-500">No trips yet.</p>';
 
-        document.getElementById('invItemsPicker').innerHTML = memories.length
-          ? memories.map((m) => `
+        document.getElementById('invItemsPicker').innerHTML = ownMems.length
+          ? ownMems.map((m) => `
               <label class="flex items-center gap-2.5 p-1.5 rounded-lg hover:bg-white/5 cursor-pointer">
                 <input type="checkbox" class="inv-item-cb accent-amber-500 w-4 h-4 shrink-0" value="${escapeHtml(m.id)}" ${idSet.has(m.id) ? 'checked' : ''} />
                 <img src="${m.mediaData}" alt="" class="w-10 h-8 rounded object-cover shrink-0 bg-black" />
@@ -2188,7 +2337,10 @@ Sign in with this email (${inv.email}) to view and listen.`;
                   <div class="text-[11px] text-gray-400 truncate">${escapeHtml(inv.email)}</div>
                 </div>
               </div>
-              <span class="text-[10px] font-semibold px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/25 shrink-0">${escapeHtml(scopeSummary(inv))}</span>
+              <div class="flex flex-col items-end gap-1 shrink-0">
+                <span class="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/25">${escapeHtml(scopeSummary(inv))}</span>
+                <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full ${(inv.status || 'pending') === 'accepted' ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30' : (inv.status === 'declined' ? 'bg-red-500/15 text-red-300 border border-red-500/30' : 'bg-white/10 text-gray-300 border border-white/15')}">${(inv.status || 'pending') === 'accepted' ? 'Accepted' : (inv.status === 'declined' ? 'Declined' : 'Pending')}</span>
+              </div>
             </div>
             <div class="flex flex-wrap gap-1.5 pt-1">
               <a href="${buildMailtoHref(inv)}" target="_blank" rel="noopener" class="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/25 transition cursor-pointer">
@@ -2782,7 +2934,7 @@ Sign in with this email (${inv.email}) to view and listen.`;
             invEditingToken = null;
           } else {
             const token = 'inv-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
-            record = { token, ownerEmail: (authUser && authUser.email ? authUser.email.toLowerCase() : ''), email, name, scope: invFormScope, allowedTrips, allowedIds, message, createdAt: new Date().toISOString() };
+            record = { token, ownerEmail: (authUser && authUser.email ? authUser.email.toLowerCase() : ''), ownerName: (authUser && authUser.name) || '', email, name, scope: invFormScope, status: 'pending', allowedTrips, allowedIds, message, createdAt: new Date().toISOString() };
             invites.unshift(record);
           }
           saveInvites();
@@ -2801,6 +2953,21 @@ Sign in with this email (${inv.email}) to view and listen.`;
         });
         document.getElementById('inviteCopyLinkBtn').addEventListener('click', () => {
           if (lastCreatedInviteUrl) copyTextSafe(lastCreatedInviteUrl).then(() => showToast('Invite link copied!'));
+        });
+        document.getElementById('notifBellBtn').addEventListener('click', async () => {
+          document.getElementById('notifModal').classList.remove('hidden');
+          renderNotifications();
+          await pullInvitesFromSupabase();
+        });
+        document.getElementById('closeNotifModalBtn').addEventListener('click', () => {
+          document.getElementById('notifModal').classList.add('hidden');
+        });
+        document.getElementById('notifModal').addEventListener('click', (e) => {
+          if (e.target.id === 'notifModal') document.getElementById('notifModal').classList.add('hidden');
+        });
+        document.getElementById('notifRefreshBtn').addEventListener('click', async () => {
+          await pullInvitesFromSupabase();
+          showToast('Notifications refreshed.');
         });
         document.getElementById('signOutBtn').addEventListener('click', signOutUser);
         document.getElementById('signOutBtnMobile').addEventListener('click', signOutUser);
@@ -3392,6 +3559,15 @@ Sign in with this email (${inv.email}) to view and listen.`;
           await pullFromSupabase();
           applyRoleUI();
           renderGallery();
+          updateNotifUI();
+          window._notifPollReady = true;
+          if (!window._notifPollTimer) {
+            window._notifPollTimer = setInterval(() => {
+              if (authUser && authUser.email && document.visibilityState === 'visible') {
+                pullInvitesFromSupabase();
+              }
+            }, 20000);
+          }
         }
         refreshIcons();
       }
