@@ -12,6 +12,8 @@
   <title>Musafir's Kahani — Photos, Videos &amp; Voice Feelings</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -113,6 +115,127 @@
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
     .safe-bottom { padding-bottom: env(safe-area-inset-bottom, 0px); }
+    /* Snapchat-style Memory Map */
+    .leaflet-container {
+      background: #0b0e14 !important;
+      font-family: 'Inter', system-ui, sans-serif !important;
+    }
+    .leaflet-container img.leaflet-tile {
+      max-width: none !important;
+      max-height: none !important;
+    }
+    .snap-dark-tiles .leaflet-tile-pane {
+      filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(92%) saturate(85%);
+    }
+    .leaflet-popup-content-wrapper {
+      background: rgba(16, 20, 29, 0.96) !important;
+      color: #f3f4f6 !important;
+      border: 1px solid rgba(255, 255, 255, 0.12) !important;
+      border-radius: 16px !important;
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.65) !important;
+      backdrop-filter: blur(14px);
+      padding: 0 !important;
+    }
+    .leaflet-popup-content {
+      margin: 0 !important;
+      min-width: 220px;
+    }
+    .leaflet-popup-tip {
+      background: rgba(16, 20, 29, 0.96) !important;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .leaflet-popup-close-button {
+      color: #9ca3af !important;
+      top: 8px !important;
+      right: 10px !important;
+      font-size: 18px !important;
+    }
+    .leaflet-control-attribution {
+      background: rgba(13, 15, 20, 0.72) !important;
+      color: #6b7280 !important;
+      font-size: 10px !important;
+    }
+    .leaflet-control-attribution a { color: #9ca3af !important; }
+    .snap-pin-wrap {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      cursor: pointer;
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .snap-pin-wrap:hover {
+      transform: scale(1.12) translateY(-3px);
+      z-index: 999 !important;
+    }
+    .snap-pin-aura {
+      position: absolute;
+      top: -6px;
+      width: 64px;
+      height: 64px;
+      border-radius: 9999px;
+      background: radial-gradient(circle, rgba(245, 158, 11, 0.42) 0%, rgba(245, 158, 11, 0) 72%);
+      pointer-events: none;
+    }
+    .snap-pin-circle {
+      position: relative;
+      width: 52px;
+      height: 52px;
+      border-radius: 9999px;
+      border: 2.5px solid #f59e0b;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.65), 0 0 14px rgba(245, 158, 11, 0.45);
+      overflow: hidden;
+      background: #161a24;
+    }
+    .snap-pin-circle img, .snap-pin-circle video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .snap-pin-voice {
+      position: absolute;
+      top: -2px;
+      right: -3px;
+      width: 19px;
+      height: 19px;
+      border-radius: 9999px;
+      background: #10b981;
+      border: 2px solid #0d0f14;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 0 10px rgba(16, 185, 129, 0.7);
+      animation: snapPulse 2s ease-in-out infinite;
+    }
+    .snap-pin-label {
+      margin-top: 3px;
+      padding: 1px 7px;
+      border-radius: 9999px;
+      background: rgba(13, 15, 20, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #f3f4f6;
+      font-size: 10px;
+      font-weight: 600;
+      max-width: 110px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.5);
+    }
+    .snap-user-beacon {
+      width: 18px;
+      height: 18px;
+      border-radius: 9999px;
+      background: #38bdf8;
+      border: 3px solid #ffffff;
+      box-shadow: 0 0 0 6px rgba(56, 189, 248, 0.35), 0 0 18px rgba(56, 189, 248, 0.8);
+      animation: snapPulse 1.8s ease-in-out infinite;
+    }
+    @keyframes snapPulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.12); opacity: 0.85; }
+    }
   </style>
 </head>
 <body class="antialiased selection:bg-amber-500/30 selection:text-amber-100">
@@ -174,6 +297,10 @@
         <button type="button" data-nav="gallery" class="nav-tab inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer bg-amber-500 text-gray-950">
           <i data-lucide="layout-grid" class="w-3.5 h-3.5"></i>
           <span>Gallery</span>
+        </button>
+        <button type="button" data-nav="map" class="nav-tab inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer text-gray-300 hover:text-white">
+          <i data-lucide="map-pin" class="w-3.5 h-3.5"></i>
+          <span>Map</span>
         </button>
         <button type="button" data-nav="trips" class="nav-tab inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer text-gray-300 hover:text-white">
           <i data-lucide="compass" class="w-3.5 h-3.5"></i>
@@ -330,6 +457,10 @@
               <span class="hidden sm:inline">Fav</span>
             </button>
           </div>
+          <button id="galleryQuickMapBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 transition cursor-pointer shrink-0">
+            <i data-lucide="map-pin" class="w-3.5 h-3.5"></i>
+            <span>Snap Map</span>
+          </button>
         </div>
       </section>
 
@@ -348,6 +479,56 @@
           <span>Add a Memory</span>
         </button>
       </section>
+    </div>
+
+    <!-- ===== VIEW: MAP (SNAP MAP) ===== -->
+    <div id="viewMap" class="hidden space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <div class="flex items-center gap-2">
+            <h2 class="text-xl font-bold text-white">Memory Snap Map</h2>
+            <span id="mapStatsPill" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/25">0 pinned</span>
+          </div>
+          <p class="text-xs text-gray-400 mt-0.5">Tap any glowing photo bubble to relive its voice feeling, or tap anywhere on the map to drop a new memory.</p>
+        </div>
+        <div class="flex items-center flex-wrap gap-2">
+          <div class="inline-flex items-center bg-[#12151d] border border-white/10 rounded-xl p-1">
+            <button type="button" data-map-layer="satellite" class="map-layer-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-500 text-gray-950 cursor-pointer">Satellite</button>
+            <button type="button" data-map-layer="physical" class="map-layer-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold text-gray-300 hover:text-white cursor-pointer">Physical</button>
+            <button type="button" data-map-layer="dark" class="map-layer-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold text-gray-300 hover:text-white cursor-pointer">Dark</button>
+            <button type="button" data-map-layer="street" class="map-layer-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold text-gray-300 hover:text-white cursor-pointer">Street</button>
+          </div>
+          <button id="mapToggleRoutesBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 transition cursor-pointer">
+            <i data-lucide="route" class="w-3.5 h-3.5"></i>
+            <span>Trip Paths</span>
+          </button>
+          <button id="mapLocateBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 transition cursor-pointer">
+            <i data-lucide="crosshair" class="w-3.5 h-3.5"></i>
+            <span>My Location</span>
+          </button>
+          <button id="mapFitAllBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/5 text-gray-200 border border-white/10 hover:bg-white/10 transition cursor-pointer">
+            <i data-lucide="maximize-2" class="w-3.5 h-3.5"></i>
+            <span>Fit All</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Interactive Snap Map Container -->
+      <div class="relative rounded-2xl overflow-hidden border border-white/10 shadow-2xl bg-[#0b0e14]">
+        <div id="snapMapCanvas" class="w-full h-[66vh] min-h-[450px] z-10"></div>
+      </div>
+
+      <!-- Unpinned Memories Helper Strip -->
+      <div id="unpinnedMapBar" class="hidden rounded-2xl border border-amber-500/25 bg-amber-500/10 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 text-xs text-amber-200">
+          <i data-lucide="map-pin-off" class="w-4 h-4 text-amber-400 shrink-0"></i>
+          <span id="unpinnedMapText">Some memories don't have map coordinates yet.</span>
+        </div>
+        <button id="autoGeocodeBtn" type="button" class="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-amber-400 hover:bg-amber-300 text-gray-950 transition cursor-pointer shrink-0">
+          <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+          <span>Auto-Pin from Place Names</span>
+        </button>
+      </div>
     </div>
 
     <!-- ===== VIEW: TRIPS ===== -->
@@ -626,10 +807,14 @@
 
   <!-- Mobile Bottom Navigation Bar -->
   <nav aria-label="Mobile navigation" class="md:hidden fixed bottom-0 left-0 right-0 z-30 glass-panel border-t border-white/10 safe-bottom">
-    <div id="mobileNavGrid" class="grid grid-cols-5 h-16">
+    <div id="mobileNavGrid" class="grid grid-cols-6 h-16">
       <button type="button" data-nav="gallery" class="nav-tab-mobile flex flex-col items-center justify-center gap-1 text-[10px] font-medium text-amber-400 cursor-pointer">
         <i data-lucide="layout-grid" class="w-5 h-5"></i>
         <span>Gallery</span>
+      </button>
+      <button type="button" data-nav="map" class="nav-tab-mobile flex flex-col items-center justify-center gap-1 text-[10px] font-medium text-gray-400 cursor-pointer">
+        <i data-lucide="map-pin" class="w-5 h-5"></i>
+        <span>Map</span>
       </button>
       <button type="button" data-nav="trips" class="nav-tab-mobile flex flex-col items-center justify-center gap-1 text-[10px] font-medium text-gray-400 cursor-pointer">
         <i data-lucide="compass" class="w-5 h-5"></i>
@@ -843,8 +1028,18 @@
 
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
-            <label for="inputLocation" class="block text-xs font-medium text-gray-300 mb-1">Location</label>
+            <div class="flex items-center justify-between mb-1">
+              <label for="inputLocation" class="block text-xs font-medium text-gray-300">Location</label>
+              <button id="addGpsBtn" type="button" class="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-400 hover:text-amber-300 cursor-pointer">
+                <i data-lucide="crosshair" class="w-3 h-3"></i>
+                <span>Use GPS</span>
+              </button>
+            </div>
             <input id="inputLocation" type="text" placeholder="Solang Valley" class="w-full bg-[#0f1219] border border-white/10 focus:border-amber-500/50 rounded-xl px-3 py-2 text-sm text-white placeholder-gray-500 outline-none" />
+            <div id="addPinStatus" class="hidden mt-1 flex items-center justify-between text-[10px] text-emerald-400">
+              <span id="addPinStatusText">Pinned on Snap Map</span>
+              <button id="clearAddPinBtn" type="button" class="text-gray-400 hover:text-white cursor-pointer">Clear</button>
+            </div>
           </div>
           <div>
             <label for="inputDate" class="block text-xs font-medium text-gray-300 mb-1">Date</label>
@@ -1057,6 +1252,16 @@ create table if not exists public.musafirs_kahani_invites (
       let addMediaType = 'photo';
       let addAudioData = null;
       let addAudioDuration = 0;
+      let addLat = null;
+      let addLng = null;
+      let snapMap = null;
+      let snapMapTileLayer = null;
+      let snapMapMarkersLayer = null;
+      let snapMapRoutesLayer = null;
+      let snapUserMarker = null;
+      let snapMapLayerMode = 'satellite';
+      let snapMapLabelLayer = null;
+      let snapMapShowRoutes = true;
 
       // Recorder state
       let mediaRecorder = null;
@@ -1528,7 +1733,7 @@ create table if not exists public.musafirs_kahani_invites (
       // Navigation Tabs
       function switchView(view) {
         currentView = view;
-        ['gallery', 'trips', 'timeline', 'access', 'sync'].forEach((v) => {
+        ['gallery', 'map', 'trips', 'timeline', 'access', 'sync'].forEach((v) => {
           document.getElementById('view' + v.charAt(0).toUpperCase() + v.slice(1)).classList.toggle('hidden', v !== view);
         });
         document.querySelectorAll('.nav-tab').forEach((btn) => {
@@ -1542,6 +1747,7 @@ create table if not exists public.musafirs_kahani_invites (
           btn.classList.toggle('text-amber-400', active);
           btn.classList.toggle('text-gray-400', !active);
         });
+        if (view === 'map') renderSnapMap();
         if (view === 'trips') renderTrips();
         if (view === 'timeline') renderTimeline();
         if (view === 'access') renderAccessView();
@@ -2107,13 +2313,24 @@ create table if not exists public.musafirs_kahani_invites (
             media_data: m.mediaData,
             audio_data: m.audioData || null,
             audio_duration: Math.round(m.audioDuration || 0),
-            note: m.note || ''
+            note: m.note || '',
+            lat: typeof m.lat === 'number' ? m.lat : null,
+            lng: typeof m.lng === 'number' ? m.lng : null
           };
-          const res = await fetch(`${url}/rest/v1/musafirs_kahani_memories`, {
+          let res = await fetch(`${url}/rest/v1/musafirs_kahani_memories`, {
             method: 'POST',
             headers: getAuthHeaders(key, { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' }),
             body: JSON.stringify(payload)
           });
+          if (!res.ok && res.status === 400) {
+            delete payload.lat;
+            delete payload.lng;
+            res = await fetch(`${url}/rest/v1/musafirs_kahani_memories`, {
+              method: 'POST',
+              headers: getAuthHeaders(key, { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' }),
+              body: JSON.stringify(payload)
+            });
+          }
           return res.ok;
         } catch {
           return false;
@@ -2155,6 +2372,7 @@ create table if not exists public.musafirs_kahani_invites (
             showToast('Request accepted! Loading shared memories...');
             await pullFromSupabase();
             renderGallery();
+            if (currentView === 'map') renderSnapMap();
             if (currentView === 'trips') renderTrips();
             if (currentView === 'timeline') renderTimeline();
           } else {
@@ -2555,13 +2773,24 @@ Sign in with this email (${inv.email}) to view and listen.`;
               media_data: m.mediaData,
               audio_data: m.audioData || null,
               audio_duration: Math.round(m.audioDuration || 0),
-              note: m.note || ''
+              note: m.note || '',
+              lat: typeof m.lat === 'number' ? m.lat : null,
+              lng: typeof m.lng === 'number' ? m.lng : null
             };
-            const res = await fetch(`${url}/rest/v1/musafirs_kahani_memories`, {
+            let res = await fetch(`${url}/rest/v1/musafirs_kahani_memories`, {
               method: 'POST',
               headers: getAuthHeaders(key, { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' }),
               body: JSON.stringify(payload)
             });
+            if (!res.ok && res.status === 400) {
+              delete payload.lat;
+              delete payload.lng;
+              res = await fetch(`${url}/rest/v1/musafirs_kahani_memories`, {
+                method: 'POST',
+                headers: getAuthHeaders(key, { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' }),
+                body: JSON.stringify(payload)
+              });
+            }
             if (res.ok) okCount++;
             else lastErr = `HTTP ${res.status}: ${(await res.text().catch(() => '')).slice(0, 120)}`;
           } catch (e) {
@@ -2607,6 +2836,8 @@ Sign in with this email (${inv.email}) to view and listen.`;
               title: r.title,
               trip: r.trip,
               location: r.location || '',
+              lat: r.lat != null && !isNaN(Number(r.lat)) ? Number(r.lat) : null,
+              lng: r.lng != null && !isNaN(Number(r.lng)) ? Number(r.lng) : null,
               date: r.date || '',
               author: r.author || '',
               type: r.type || 'photo',
@@ -2628,6 +2859,8 @@ Sign in with this email (${inv.email}) to view and listen.`;
                 prev.title !== mem.title ||
                 prev.trip !== mem.trip ||
                 prev.location !== mem.location ||
+                prev.lat !== mem.lat ||
+                prev.lng !== mem.lng ||
                 prev.date !== mem.date ||
                 prev.mood !== mem.mood ||
                 prev.favorite !== mem.favorite ||
@@ -2876,17 +3109,33 @@ Sign in with this email (${inv.email}) to view and listen.`;
         });
       }
 
-      function openAddModal() {
+      function updateAddPinUI() {
+        const box = document.getElementById('addPinStatus');
+        const txt = document.getElementById('addPinStatusText');
+        if (!box || !txt) return;
+        if (typeof addLat === 'number' && typeof addLng === 'number') {
+          txt.textContent = `Pinned on Snap Map (${addLat.toFixed(3)}, ${addLng.toFixed(3)})`;
+          box.classList.remove('hidden');
+        } else {
+          box.classList.add('hidden');
+        }
+      }
+
+      function openAddModal(preset) {
         stopPlayback(false);
         addMediaData = null;
         addMediaType = 'photo';
         addAudioData = null;
         addAudioDuration = 0;
+        addLat = preset && typeof preset.lat === 'number' ? preset.lat : null;
+        addLng = preset && typeof preset.lng === 'number' ? preset.lng : null;
         addSelectedMood = 'Awestruck';
         document.getElementById('addMemoryForm').reset();
         document.getElementById('inputDate').value = new Date().toISOString().split('T')[0];
         document.getElementById('inputTrip').value = filters.trip !== 'all' ? filters.trip : 'First Time in the Mountains';
         document.getElementById('inputAuthor').value = lsGet('musafirs_kahani_author', '');
+        if (preset && preset.location) document.getElementById('inputLocation').value = preset.location;
+        updateAddPinUI();
         document.getElementById('mediaDropPrompt').classList.remove('hidden');
         document.getElementById('mediaPreviewBox').classList.add('hidden');
         document.getElementById('mediaPreviewContent').innerHTML = '';
@@ -3353,6 +3602,7 @@ Sign in with this email (${inv.email}) to view and listen.`;
           const cloudDeleted = await deleteMemoryFromSupabase(idToDel);
           closeViewer();
           renderGallery();
+          if (currentView === 'map') renderSnapMap();
           if (currentView === 'trips') renderTrips();
           if (currentView === 'timeline') renderTimeline();
           showToast(cloudDeleted ? 'Memory deleted from device & cloud.' : 'Memory deleted locally (cloud offline).');
@@ -3478,12 +3728,21 @@ Sign in with this email (${inv.email}) to view and listen.`;
           if (!addMediaData) { showToast('Please pick a photo or video first.'); return; }
           const authorVal = document.getElementById('inputAuthor').value.trim();
           if (authorVal) lsSet('musafirs_kahani_author', authorVal);
+          const locText = document.getElementById('inputLocation').value.trim();
+          let finalLat = typeof addLat === 'number' ? addLat : null;
+          let finalLng = typeof addLng === 'number' ? addLng : null;
+          if (finalLat === null && locText) {
+            const geo = await geocodePlaceName(locText);
+            if (geo) { finalLat = geo.lat; finalLng = geo.lng; }
+          }
           const newMem = {
             id: 'mem-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
             ownerEmail: (authUser && authUser.email ? authUser.email.toLowerCase() : ''),
             title: document.getElementById('inputTitle').value.trim(),
             trip: document.getElementById('inputTrip').value.trim() || 'My Trip',
-            location: document.getElementById('inputLocation').value.trim(),
+            location: locText,
+            lat: finalLat,
+            lng: finalLng,
             date: document.getElementById('inputDate').value || new Date().toISOString().split('T')[0],
             author: authorVal,
             type: addMediaType,
@@ -3500,6 +3759,7 @@ Sign in with this email (${inv.email}) to view and listen.`;
           pushSingleMemoryToSupabase(newMem);
           closeAddModal();
           renderGallery();
+          if (currentView === 'map') renderSnapMap();
           if (currentView === 'trips') renderTrips();
           if (currentView === 'timeline') renderTimeline();
           showToast('Memory saved! Tap it to relive the moment.');
@@ -3617,6 +3877,348 @@ Sign in with this email (${inv.email}) to view and listen.`;
         }
         refreshIcons();
       }
+
+      // ===== SNAPCHAT-STYLE MEMORY MAP =====
+      async function geocodePlaceName(place) {
+        if (!place || place.trim().length < 2) return null;
+        try {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 3000);
+          const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(place.trim())}`, {
+            signal: ctrl.signal,
+            headers: { 'Accept': 'application/json' }
+          });
+          clearTimeout(timer);
+          if (!res.ok) return null;
+          const data = await res.json();
+          if (Array.isArray(data) && data.length > 0) {
+            return { lat: parseFloat(data[0].lat), lng: parseFloat(data[0].lon) };
+          }
+        } catch {}
+        return null;
+      }
+
+      async function reverseGeocode(lat, lng) {
+        try {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 3000);
+          const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`, {
+            signal: ctrl.signal,
+            headers: { 'Accept': 'application/json' }
+          });
+          clearTimeout(timer);
+          if (!res.ok) return '';
+          const d = await res.json();
+          const a = d && d.address ? d.address : {};
+          const parts = [a.suburb || a.neighbourhood || a.village || a.town || a.city || a.county, a.state].filter(Boolean);
+          return parts.join(', ') || (d.display_name ? d.display_name.split(',').slice(0, 2).join(',').trim() : '');
+        } catch {
+          return '';
+        }
+      }
+
+      function setSnapMapLayer(mode) {
+        snapMapLayerMode = mode;
+        document.querySelectorAll('.map-layer-btn').forEach((b) => {
+          const active = b.getAttribute('data-map-layer') === mode;
+          b.className = active
+            ? 'map-layer-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-500 text-gray-950 cursor-pointer'
+            : 'map-layer-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold text-gray-300 hover:text-white cursor-pointer';
+        });
+        if (!snapMap || typeof L === 'undefined') return;
+        const canvasEl = document.getElementById('snapMapCanvas');
+        if (canvasEl) canvasEl.classList.remove('snap-dark-tiles');
+        if (snapMapTileLayer) snapMap.removeLayer(snapMapTileLayer);
+        if (snapMapLabelLayer) { snapMap.removeLayer(snapMapLabelLayer); snapMapLabelLayer = null; }
+        if (mode === 'satellite') {
+          snapMapTileLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+            maxZoom: 19,
+            attribution: '&copy; Esri'
+          }).addTo(snapMap);
+          snapMapLabelLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
+            maxZoom: 19,
+            opacity: 0.78
+          }).addTo(snapMap);
+        } else if (mode === 'physical') {
+          snapMapTileLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/NatGeo_World_Map/MapServer/tile/{z}/{y}/{x}', {
+            maxZoom: 16,
+            attribution: '&copy; Esri &amp; National Geographic'
+          }).addTo(snapMap);
+        } else if (mode === 'dark') {
+          snapMapTileLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+            maxZoom: 16,
+            attribution: '&copy; Esri'
+          }).addTo(snapMap);
+          snapMapLabelLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', {
+            maxZoom: 16
+          }).addTo(snapMap);
+        } else {
+          snapMapTileLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+            maxZoom: 19,
+            attribution: '&copy; Esri'
+          }).addTo(snapMap);
+        }
+        setTimeout(() => { try { snapMap.invalidateSize(); } catch {} }, 120);
+      }
+
+      function initSnapMapIfNeeded() {
+        if (snapMap || typeof L === 'undefined') return;
+        const container = document.getElementById('snapMapCanvas');
+        if (!container) return;
+        snapMap = L.map(container, {
+          center: [20.5937, 78.9629],
+          zoom: 5,
+          zoomControl: true,
+          worldCopyJump: true
+        });
+        setSnapMapLayer(snapMapLayerMode);
+        snapMapRoutesLayer = L.layerGroup().addTo(snapMap);
+        snapMapMarkersLayer = L.layerGroup().addTo(snapMap);
+
+        snapMap.on('click', async (ev) => {
+          const lat = ev.latlng.lat;
+          const lng = ev.latlng.lng;
+          const popupHtml = `
+            <div style="padding:12px 14px;">
+              <div style="font-size:12px;font-weight:700;color:#fff;margin-bottom:4px;">Drop a Memory Here?</div>
+              <div id="snapClickPlaceName" style="font-size:11px;color:#9ca3af;margin-bottom:10px;">${lat.toFixed(4)}, ${lng.toFixed(4)}</div>
+              <button type="button" id="snapDropAddBtn" style="width:100%;padding:7px 12px;border-radius:10px;background:linear-gradient(90deg,#fbbf24,#fb923c);color:#030712;font-size:12px;font-weight:700;border:none;cursor:pointer;">+ Add Memory Here</button>
+            </div>`;
+          const pop = L.popup({ closeButton: true, maxWidth: 240 })
+            .setLatLng([lat, lng])
+            .setContent(popupHtml)
+            .openOn(snapMap);
+          let resolvedName = '';
+          reverseGeocode(lat, lng).then((name) => {
+            resolvedName = name;
+            const el = document.getElementById('snapClickPlaceName');
+            if (el && name) el.textContent = name;
+          });
+          setTimeout(() => {
+            const btn = document.getElementById('snapDropAddBtn');
+            if (btn) {
+              btn.addEventListener('click', () => {
+                snapMap.closePopup(pop);
+                openAddModal({ lat, lng, location: resolvedName });
+              });
+            }
+          }, 40);
+        });
+      }
+
+      function renderSnapMap(fitBounds = false) {
+        initSnapMapIfNeeded();
+        if (!snapMap || typeof L === 'undefined') return;
+        setTimeout(() => { try { snapMap.invalidateSize(); } catch {} }, 60);
+        setTimeout(() => { try { snapMap.invalidateSize(); } catch {} }, 320);
+
+        snapMapMarkersLayer.clearLayers();
+        snapMapRoutesLayer.clearLayers();
+
+        const accessible = getAccessibleMemories();
+        const pinned = accessible.filter((m) => typeof m.lat === 'number' && typeof m.lng === 'number' && !isNaN(m.lat) && !isNaN(m.lng));
+        const unpinned = accessible.filter((m) => typeof m.lat !== 'number' || typeof m.lng !== 'number' || isNaN(m.lat) || isNaN(m.lng));
+
+        const statsEl = document.getElementById('mapStatsPill');
+        if (statsEl) {
+          statsEl.textContent = `${pinned.length} pinned${unpinned.length ? ` · ${unpinned.length} unpinned` : ''}`;
+        }
+
+        const unpinnedBar = document.getElementById('unpinnedMapBar');
+        const unpinnedText = document.getElementById('unpinnedMapText');
+        if (unpinnedBar && unpinnedText) {
+          if (unpinned.length > 0) {
+            unpinnedBar.classList.remove('hidden');
+            unpinnedText.textContent = `${unpinned.length} ${unpinned.length === 1 ? 'memory does' : 'memories do'} not have GPS coordinates yet. Auto-pin from place names?`;
+          } else {
+            unpinnedBar.classList.add('hidden');
+          }
+        }
+
+        // Draw Trip Route Polylines if enabled
+        if (snapMapShowRoutes && pinned.length > 1) {
+          const byTrip = new Map();
+          pinned.forEach((m) => {
+            const k = m.trip || 'Trip';
+            if (!byTrip.has(k)) byTrip.set(k, []);
+            byTrip.get(k).push(m);
+          });
+          byTrip.forEach((list) => {
+            if (list.length < 2) return;
+            const sorted = list.slice().sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+            const latlngs = sorted.map((m) => [m.lat, m.lng]);
+            L.polyline(latlngs, {
+              color: '#f59e0b',
+              weight: 2.5,
+              opacity: 0.72,
+              dashArray: '6, 8'
+            }).addTo(snapMapRoutesLayer);
+          });
+        }
+
+        // Slight spiral offset for overlapping pins at identical coordinates
+        const seenCoords = new Map();
+        const bounds = [];
+        pinned.forEach((m) => {
+          const key = `${m.lat.toFixed(4)},${m.lng.toFixed(4)}`;
+          const count = seenCoords.get(key) || 0;
+          seenCoords.set(key, count + 1);
+          const angle = count * 1.25;
+          const radius = count === 0 ? 0 : 0.0007 * count;
+          const plat = m.lat + Math.sin(angle) * radius;
+          const plng = m.lng + Math.cos(angle) * radius;
+          bounds.push([plat, plng]);
+
+          const voiced = hasAudio(m);
+          const mediaHtml = m.type === 'video'
+            ? `<video src="${m.mediaData}" muted playsinline></video>`
+            : `<img src="${m.mediaData}" alt="${escapeHtml(m.title)}" />`;
+          const voiceDot = voiced
+            ? `<span class="snap-pin-voice" title="Voice feeling recorded"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#030712" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg></span>`
+            : '';
+
+          const icon = L.divIcon({
+            className: 'snap-custom-div-icon',
+            html: `<div class="snap-pin-wrap">
+                     <div class="snap-pin-aura"></div>
+                     <div class="snap-pin-circle">${mediaHtml}</div>
+                     ${voiceDot}
+                     <div class="snap-pin-label">${escapeHtml(m.title || m.location || 'Memory')}</div>
+                   </div>`,
+            iconSize: [70, 74],
+            iconAnchor: [35, 32],
+            popupAnchor: [0, -34]
+          });
+
+          const popupContent = `
+            <div style="overflow:hidden;border-radius:16px;width:235px;">
+              <div style="position:relative;height:132px;background:#090b10;overflow:hidden;">
+                ${m.type === 'video'
+                  ? `<video src="${m.mediaData}" muted playsinline style="width:100%;height:100%;object-fit:cover;"></video>`
+                  : `<img src="${m.mediaData}" alt="${escapeHtml(m.title)}" style="width:100%;height:100%;object-fit:cover;" />`}
+                <div style="position:absolute;inset:0;background:linear-gradient(to top,rgba(13,15,20,0.9),transparent 55%);"></div>
+                <span style="position:absolute;top:8px;left:8px;font-size:10px;font-weight:600;background:rgba(13,15,20,0.78);color:#fbbf24;padding:2px 8px;border-radius:999px;border:1px solid rgba(245,158,11,0.3);">${escapeHtml(m.trip || 'Trip')}</span>
+              </div>
+              <div style="padding:10px 12px 12px;">
+                <div style="font-size:13px;font-weight:700;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(m.title || 'Untitled Memory')}</div>
+                <div style="font-size:11px;color:#9ca3af;margin-top:2px;">${escapeHtml(m.location || 'Pinned spot')} · ${formatDate(m.date)}</div>
+                <button type="button" data-snap-open="${m.id}" style="margin-top:10px;width:100%;padding:7px 10px;border-radius:10px;background:linear-gradient(90deg,#fbbf24,#fb923c);color:#030712;font-size:12px;font-weight:700;border:none;cursor:pointer;">
+                  ${voiced ? 'Open & Play Voice' : 'Open Memory'}
+                </button>
+              </div>
+            </div>`;
+
+          const marker = L.marker([plat, plng], { icon }).addTo(snapMapMarkersLayer);
+          marker.bindPopup(popupContent, { closeButton: true, maxWidth: 250 });
+          marker.on('popupopen', () => {
+            setTimeout(() => {
+              const btn = document.querySelector(`[data-snap-open="${m.id}"]`);
+              if (btn) {
+                btn.onclick = () => {
+                  snapMap.closePopup();
+                  openViewer(m.id, false);
+                };
+              }
+            }, 30);
+          });
+        });
+
+        if ((fitBounds || !window._snapMapFittedOnce) && bounds.length > 0) {
+          window._snapMapFittedOnce = true;
+          if (bounds.length === 1) {
+            snapMap.setView(bounds[0], 13, { animate: true });
+          } else {
+            snapMap.fitBounds(bounds, { padding: [55, 55], maxZoom: 14 });
+          }
+        }
+        refreshIcons();
+      }
+
+      // Wire Snap Map controls & GPS buttons
+      document.getElementById('galleryQuickMapBtn')?.addEventListener('click', () => switchView('map'));
+      document.querySelectorAll('.map-layer-btn').forEach((btn) => {
+        btn.addEventListener('click', () => setSnapMapLayer(btn.getAttribute('data-map-layer')));
+      });
+      document.getElementById('mapToggleRoutesBtn')?.addEventListener('click', () => {
+        snapMapShowRoutes = !snapMapShowRoutes;
+        const b = document.getElementById('mapToggleRoutesBtn');
+        if (b) {
+          b.className = snapMapShowRoutes
+            ? 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 transition cursor-pointer'
+            : 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/5 text-gray-300 border border-white/10 hover:bg-white/10 transition cursor-pointer';
+        }
+        renderSnapMap(false);
+      });
+      document.getElementById('mapFitAllBtn')?.addEventListener('click', () => {
+        renderSnapMap(true);
+      });
+      document.getElementById('mapLocateBtn')?.addEventListener('click', () => {
+        if (!navigator.geolocation) { showToast('GPS is not supported in this browser.'); return; }
+        showToast('Finding your live location...');
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            const { latitude, longitude } = pos.coords;
+            initSnapMapIfNeeded();
+            if (snapUserMarker) snapMap.removeLayer(snapUserMarker);
+            snapUserMarker = L.marker([latitude, longitude], {
+              icon: L.divIcon({
+                className: 'snap-user-icon',
+                html: '<div class="snap-user-beacon"></div>',
+                iconSize: [18, 18],
+                iconAnchor: [9, 9]
+              })
+            }).addTo(snapMap).bindPopup('<div style="padding:10px 12px;font-size:12px;font-weight:600;color:#fff;">You are here</div>');
+            snapMap.flyTo([latitude, longitude], 14, { duration: 1.1 });
+          },
+          () => showToast('Location permission denied. Enable GPS in browser settings.'),
+          { enableHighAccuracy: true, timeout: 8000 }
+        );
+      });
+      document.getElementById('autoGeocodeBtn')?.addEventListener('click', async () => {
+        const unpinned = getAccessibleMemories().filter((m) => (typeof m.lat !== 'number' || typeof m.lng !== 'number') && m.location);
+        if (unpinned.length === 0) {
+          showToast('Add a place name or tap on the map to pin memories.');
+          return;
+        }
+        showToast(`Locating ${unpinned.length} ${unpinned.length === 1 ? 'memory' : 'memories'} on the map...`);
+        let pinnedCount = 0;
+        for (const m of unpinned) {
+          const geo = await geocodePlaceName(m.location);
+          if (geo) {
+            m.lat = geo.lat;
+            m.lng = geo.lng;
+            await dbPut(m);
+            if (isOwnMemory(m)) pushSingleMemoryToSupabase(m);
+            pinnedCount++;
+          }
+        }
+        renderSnapMap(true);
+        showToast(pinnedCount > 0 ? `Pinned ${pinnedCount} ${pinnedCount === 1 ? 'memory' : 'memories'} on Snap Map!` : 'Could not match place names — tap anywhere on the map to drop a pin.');
+      });
+      document.getElementById('addGpsBtn')?.addEventListener('click', () => {
+        if (!navigator.geolocation) { showToast('GPS not supported on this device.'); return; }
+        showToast('Getting your GPS location...');
+        navigator.geolocation.getCurrentPosition(
+          async (pos) => {
+            addLat = pos.coords.latitude;
+            addLng = pos.coords.longitude;
+            updateAddPinUI();
+            const locInput = document.getElementById('inputLocation');
+            if (locInput && !locInput.value.trim()) {
+              const name = await reverseGeocode(addLat, addLng);
+              if (name) locInput.value = name;
+            }
+            showToast('GPS location pinned for Snap Map!');
+          },
+          () => showToast('Could not access GPS. You can still type a place name.'),
+          { enableHighAccuracy: true, timeout: 8000 }
+        );
+      });
+      document.getElementById('clearAddPinBtn')?.addEventListener('click', () => {
+        addLat = null;
+        addLng = null;
+        updateAddPinUI();
+      });
 
       window.addEventListener('load', init);
     })();
