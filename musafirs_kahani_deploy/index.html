@@ -2581,20 +2581,24 @@ Sign in with this email (${inv.email}) to view and listen.`;
         }
       }
 
-      async function pullFromSupabase() {
+      async function pullFromSupabase(silent = false) {
         const { url, key } = getSupabaseBase();
         if (!url || !key || !authUser || !authUser.email) {
-          setCloudFeedback('Sign in with Google first.', true);
+          if (!silent) setCloudFeedback('Sign in with Google first.', true);
           return;
         }
         try {
-          setCloudFeedback('Syncing your memories & shared memories...', false);
+          if (!silent) setCloudFeedback('Syncing your memories & shared memories...', false);
           const res = await fetch(`${url}/rest/v1/musafirs_kahani_memories?order=date.desc`, {
             headers: getAuthHeaders(key)
           });
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const rows = await res.json();
+          const myEmail = authUser.email.toLowerCase();
+          const cloudIds = new Set(rows.map((r) => r.id));
           let added = 0;
+          let updated = 0;
+          let removed = 0;
           const byId = new Map(memories.map((m) => [m.id, m]));
           for (const r of rows) {
             const mem = {
@@ -2614,20 +2618,57 @@ Sign in with this email (${inv.email}) to view and listen.`;
               audioDuration: r.audio_duration || 0,
               note: r.note || ''
             };
-            if (!byId.has(mem.id)) added++;
-            byId.set(mem.id, mem);
-            await dbPut(mem);
+            const prev = byId.get(mem.id);
+            if (!prev) {
+              added++;
+              byId.set(mem.id, mem);
+              await dbPut(mem);
+            } else {
+              const changed =
+                prev.title !== mem.title ||
+                prev.trip !== mem.trip ||
+                prev.location !== mem.location ||
+                prev.date !== mem.date ||
+                prev.mood !== mem.mood ||
+                prev.favorite !== mem.favorite ||
+                prev.note !== mem.note ||
+                prev.audioDuration !== mem.audioDuration ||
+                (prev.audioData || '').length !== (mem.audioData || '').length ||
+                (prev.mediaData || '').length !== (mem.mediaData || '').length;
+              if (changed) {
+                updated++;
+                byId.set(mem.id, mem);
+                await dbPut(mem);
+              }
+            }
+          }
+          // Prune shared memories that the owner deleted or revoked access to
+          for (const [id, existing] of Array.from(byId.entries())) {
+            const existingOwner = (existing.ownerEmail || '').toLowerCase();
+            if (existingOwner && existingOwner !== myEmail && !cloudIds.has(id)) {
+              byId.delete(id);
+              await dbDelete(id);
+              removed++;
+              if (activeViewerId === id) closeViewer();
+            }
           }
           memories = Array.from(byId.values()).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
           cloudConfig.connected = true;
           updateCloudBadges();
-          renderGallery();
-          if (currentView === 'trips') renderTrips();
-          if (currentView === 'timeline') renderTimeline();
-          setCloudFeedback(`Synced ${rows.length} cloud memories (${added} new).`, false);
+          if (!silent || added > 0 || updated > 0 || removed > 0) {
+            renderGallery();
+            if (currentView === 'trips') renderTrips();
+            if (currentView === 'timeline') renderTimeline();
+          }
+          if (!silent) {
+            const removedTxt = removed > 0 ? `, ${removed} removed` : '';
+            setCloudFeedback(`Synced ${rows.length} cloud memories (${added} new${removedTxt}).`, false);
+          }
         } catch (err) {
-          const msg = err && err.message ? err.message : '';
-          setCloudFeedback(msg.includes('401') ? 'Session expired (401). Sign out and sign in with Google again.' : 'Could not pull memories. Verify Multi-User SQL setup.', true);
+          if (!silent) {
+            const msg = err && err.message ? err.message : '';
+            setCloudFeedback(msg.includes('401') ? 'Session expired (401). Sign out and sign in with Google again.' : 'Could not pull memories. Verify Multi-User SQL setup.', true);
+          }
         }
       }
 
@@ -3309,12 +3350,12 @@ Sign in with this email (${inv.email}) to view and listen.`;
           document.getElementById('deleteModal').classList.add('hidden');
           memories = memories.filter((m) => m.id !== idToDel);
           await dbDelete(idToDel);
-          deleteMemoryFromSupabase(idToDel);
+          const cloudDeleted = await deleteMemoryFromSupabase(idToDel);
           closeViewer();
           renderGallery();
           if (currentView === 'trips') renderTrips();
           if (currentView === 'timeline') renderTimeline();
-          showToast('Memory deleted.');
+          showToast(cloudDeleted ? 'Memory deleted from device & cloud.' : 'Memory deleted locally (cloud offline).');
         });
 
         // Keyboard shortcuts
@@ -3561,12 +3602,17 @@ Sign in with this email (${inv.email}) to view and listen.`;
           renderGallery();
           updateNotifUI();
           window._notifPollReady = true;
+          const runAutoSync = async () => {
+            if (authUser && authUser.email && document.visibilityState === 'visible') {
+              await pullInvitesFromSupabase();
+              await pullFromSupabase(true);
+            }
+          };
           if (!window._notifPollTimer) {
-            window._notifPollTimer = setInterval(() => {
-              if (authUser && authUser.email && document.visibilityState === 'visible') {
-                pullInvitesFromSupabase();
-              }
-            }, 20000);
+            window._notifPollTimer = setInterval(runAutoSync, 15000);
+            document.addEventListener('visibilitychange', () => {
+              if (document.visibilityState === 'visible') runAutoSync();
+            });
           }
         }
         refreshIcons();
