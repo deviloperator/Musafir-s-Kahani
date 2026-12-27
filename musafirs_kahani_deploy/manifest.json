@@ -1,0 +1,9 @@
+{
+  "name": "Musafir's Kahani — Photos & Voice Feelings",
+  "short_name": "Musafir's Kahani",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0d0f14",
+  "theme_color": "#0d0f14",
+  "description": "Store trip photos and videos with the recorded voice of how you felt."
+}
