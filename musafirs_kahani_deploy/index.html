@@ -128,7 +128,7 @@
         <div>
           <h1 class="text-2xl font-bold tracking-tight text-white">Musafir's Kahani</h1>
           <p id="authSubtitle" class="text-sm text-gray-300 mt-1.5 leading-relaxed">
-            Owner sign-in with Google. Invited friends get access only to the specific photos &amp; voice memories you share with them.
+            Sign in with Google to get your own private travel voice journal — and listen to memories friends share with you.
           </p>
         </div>
 
@@ -139,12 +139,12 @@
             <path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"/>
             <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/>
           </svg>
-          <span id="googleLoginLabel">Owner Login with Google</span>
+          <span id="googleLoginLabel">Continue with Google</span>
         </button>
 
         <div class="inline-flex items-center gap-1.5 text-[11px] text-gray-400 bg-white/5 border border-white/10 px-3 py-1.5 rounded-full">
           <i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-400"></i>
-          <span>Owner controls every photo &amp; video permission</span>
+          <span>Private per-account vault · You control who listens</span>
         </div>
 
         <p id="authGateNote" class="text-[11px] text-gray-500 leading-relaxed">
@@ -1015,7 +1015,8 @@ create table if not exists public.musafirs_kahani_invites (
       // Cloud Config (Supabase)
       let cloudConfig = { url: 'https://mbjyhcviwjmlnjcxvena.supabase.co', key: 'sb_publishable_GOLcweWwS4ZZ1U5HCn-UNA_XqbFWHKg', room: 'mountains-2026', creatorEmail: 'navaneethreddy670@gmail.com', connected: true };
       let authUser = null; // { email, name, role: 'creator'|'listener', inviteToken?, token, provider: 'google'|'demo', previewFromOwner? }
-      let invites = []; // [{ token, email, name, scope: 'all'|'trips'|'items', allowedTrips: [], allowedIds: [], message, createdAt }]
+      let invites = []; // Own outgoing invites created by current user
+      let incomingInvites = []; // Invites sent to current user by other owners
       let invFormScope = 'all';
       let invEditingToken = null;
       let lastCreatedInviteUrl = '';
@@ -1519,20 +1520,48 @@ create table if not exists public.musafirs_kahani_invites (
       }
 
       // Filters
+      function isOwnMemory(m) {
+        if (!authUser || !authUser.email) return false;
+        const myEmail = authUser.email.toLowerCase();
+        const memOwner = (m.ownerEmail || '').toLowerCase();
+        return memOwner === myEmail;
+      }
+
       function getAccessibleMemories() {
-        if (!authUser || authUser.role === 'creator') return memories;
-        const inv = invites.find((i) =>
-          (authUser.inviteToken && i.token === authUser.inviteToken) ||
-          (authUser.email && i.email.toLowerCase() === authUser.email.toLowerCase())
-        );
-        if (!inv) return [];
-        if (inv.scope === 'all') return memories;
-        if (inv.scope === 'trips') {
-          const allowed = new Set(inv.allowedTrips || []);
-          return memories.filter((m) => allowed.has(m.trip));
+        if (!authUser || !authUser.email) return [];
+        const myEmail = authUser.email.toLowerCase();
+        // Previewing as a specific invited friend
+        if (authUser.previewFromOwner && authUser.role === 'listener') {
+          const inv = invites.find((i) =>
+            (authUser.inviteToken && i.token === authUser.inviteToken) ||
+            (authUser.email && i.email.toLowerCase() === myEmail)
+          );
+          const ownerMems = memories.filter((m) => (m.ownerEmail || '').toLowerCase() === (authUser.previewFromOwner.email || '').toLowerCase());
+          if (!inv) return [];
+          if (inv.scope === 'all') return ownerMems;
+          if (inv.scope === 'trips') {
+            const allowed = new Set(inv.allowedTrips || []);
+            return ownerMems.filter((m) => allowed.has(m.trip));
+          }
+          const allowedIds = new Set(inv.allowedIds || []);
+          return ownerMems.filter((m) => allowedIds.has(m.id));
         }
-        const allowedIds = new Set(inv.allowedIds || []);
-        return memories.filter((m) => allowedIds.has(m.id));
+        // Multi-user mode: own memories + memories shared with me by other owners
+        return memories.filter((m) => {
+          const memOwner = (m.ownerEmail || '').toLowerCase();
+          if (memOwner === myEmail) return true;
+          if (!memOwner) return false;
+          const matchingInvs = incomingInvites.filter((i) =>
+            (i.ownerEmail || '').toLowerCase() === memOwner &&
+            (i.email || '').toLowerCase() === myEmail
+          );
+          if (matchingInvs.length === 0) return false;
+          return matchingInvs.some((inv) => {
+            if (inv.scope === 'all') return true;
+            if (inv.scope === 'trips') return (inv.allowedTrips || []).includes(m.trip);
+            return (inv.allowedIds || []).includes(m.id);
+          });
+        });
       }
 
       function getFilteredMemories() {
@@ -1869,8 +1898,13 @@ create table if not exists public.musafirs_kahani_invites (
       }
 
       function getAuthHeaders(key, extra) {
-        const bearer = (authUser && authUser.token) ? authUser.token : key;
-        return Object.assign({ apikey: key, Authorization: `Bearer ${bearer}` }, extra || {});
+        const h = { apikey: key };
+        if (authUser && authUser.token) {
+          h.Authorization = `Bearer ${authUser.token}`;
+        } else if (key && key.startsWith('eyJ')) {
+          h.Authorization = `Bearer ${key}`;
+        }
+        return Object.assign(h, extra || {});
       }
 
       function isCreator() {
@@ -1922,17 +1956,22 @@ create table if not exists public.musafirs_kahani_invites (
         const b = document.getElementById('inviteCountBadge');
         if (b) b.textContent = String(invites.length);
       }
+      function getInvitesStorageKey() {
+        const em = (authUser && authUser.email) ? authUser.email.toLowerCase() : 'anon';
+        return `musafirs_kahani_invites_${em}`;
+      }
       function saveInvites() {
-        lsSet('musafirs_kahani_invites', invites);
+        lsSet(getInvitesStorageKey(), invites);
         updateInviteBadge();
       }
 
       async function pushInviteToSupabase(inv) {
         const { url, key } = getSupabaseBase();
-        if (!url || !key || !inv) return false;
+        if (!url || !key || !inv || !authUser || !authUser.email) return false;
         try {
           const payload = {
             token: inv.token,
+            owner_email: (inv.ownerEmail || authUser.email).toLowerCase(),
             email: (inv.email || '').toLowerCase(),
             name: inv.name || '',
             scope: inv.scope || 'all',
@@ -1968,7 +2007,7 @@ create table if not exists public.musafirs_kahani_invites (
 
       async function pullInvitesFromSupabase() {
         const { url, key } = getSupabaseBase();
-        if (!url || !key) return false;
+        if (!url || !key || !authUser || !authUser.email) return false;
         try {
           const res = await fetch(`${url}/rest/v1/musafirs_kahani_invites?select=*&order=created_at.desc`, {
             headers: getAuthHeaders(key)
@@ -1976,8 +2015,10 @@ create table if not exists public.musafirs_kahani_invites (
           if (!res.ok) return false;
           const rows = await res.json();
           if (Array.isArray(rows)) {
-            const remote = rows.map((r) => ({
+            const myEmail = authUser.email.toLowerCase();
+            const mapped = rows.map((r) => ({
               token: r.token,
+              ownerEmail: (r.owner_email || '').toLowerCase(),
               email: (r.email || '').toLowerCase(),
               name: r.name || '',
               scope: r.scope || 'all',
@@ -1986,20 +2027,67 @@ create table if not exists public.musafirs_kahani_invites (
               message: r.message || '',
               createdAt: r.created_at || new Date().toISOString()
             }));
-            if (authUser && authUser.role === 'creator') {
-              const byTok = new Map(remote.map((x) => [x.token, x]));
-              for (const loc of invites) {
-                if (!byTok.has(loc.token)) byTok.set(loc.token, loc);
+            const ownRemote = mapped.filter((x) => x.ownerEmail === myEmail);
+            incomingInvites = mapped.filter((x) => x.email === myEmail && x.ownerEmail && x.ownerEmail !== myEmail);
+            const byTok = new Map(ownRemote.map((x) => [x.token, x]));
+            for (const loc of invites) {
+              if ((loc.ownerEmail || myEmail).toLowerCase() === myEmail && !byTok.has(loc.token)) {
+                byTok.set(loc.token, { ...loc, ownerEmail: myEmail });
               }
-              invites = Array.from(byTok.values());
-            } else {
-              invites = remote;
             }
+            invites = Array.from(byTok.values());
             saveInvites();
             renderInvitesList();
             return true;
           }
           return false;
+        } catch {
+          return false;
+        }
+      }
+
+      async function pushSingleMemoryToSupabase(m) {
+        const { url, key, room } = getSupabaseBase();
+        if (!url || !key || !m || !authUser || !authUser.email || !isOwnMemory(m)) return false;
+        if (!m.mediaData || !m.mediaData.startsWith('data:')) return false;
+        try {
+          const payload = {
+            id: m.id,
+            room,
+            owner_email: authUser.email.toLowerCase(),
+            title: m.title,
+            trip: m.trip,
+            location: m.location || '',
+            date: m.date || '',
+            author: m.author || authUser.name || '',
+            type: m.type || 'photo',
+            mood: m.mood || 'Awestruck',
+            favorite: Boolean(m.favorite),
+            media_data: m.mediaData,
+            audio_data: m.audioData || null,
+            audio_duration: Math.round(m.audioDuration || 0),
+            note: m.note || ''
+          };
+          const res = await fetch(`${url}/rest/v1/musafirs_kahani_memories`, {
+            method: 'POST',
+            headers: getAuthHeaders(key, { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' }),
+            body: JSON.stringify(payload)
+          });
+          return res.ok;
+        } catch {
+          return false;
+        }
+      }
+
+      async function deleteMemoryFromSupabase(id) {
+        const { url, key } = getSupabaseBase();
+        if (!url || !key || !id || !authUser || !authUser.email) return false;
+        try {
+          const res = await fetch(`${url}/rest/v1/musafirs_kahani_memories?id=eq.${encodeURIComponent(id)}`, {
+            method: 'DELETE',
+            headers: getAuthHeaders(key)
+          });
+          return res.ok;
         } catch {
           return false;
         }
@@ -2225,8 +2313,7 @@ Sign in with this email (${inv.email}) to view and listen.`;
           if (!res.ok) return false;
           const u = await res.json();
           const email = (u.email || '').toLowerCase();
-          const creatorMail = (cloudConfig.creatorEmail || '').toLowerCase();
-          const role = (!creatorMail || email === creatorMail) ? 'creator' : 'listener';
+          const role = 'creator';
           authUser = {
             email,
             name: (u.user_metadata && (u.user_metadata.full_name || u.user_metadata.name)) || email.split('@')[0],
@@ -2246,6 +2333,8 @@ Sign in with this email (${inv.email}) to view and listen.`;
         stopPlayback(false);
         closeViewer();
         authUser = null;
+        invites = [];
+        incomingInvites = [];
         try { localStorage.removeItem('musafirs_kahani_auth'); } catch {}
         document.getElementById('demoGooglePicker').classList.add('hidden');
         showAuthGate(true);
@@ -2255,7 +2344,7 @@ Sign in with this email (${inv.email}) to view and listen.`;
       async function testSupabaseConnection() {
         const { url, key, room } = getSupabaseBase();
         if (!url || !key) {
-          setCloudFeedback('Enter both your Supabase Project URL and Anon Public Key.', true);
+          setCloudFeedback('Enter both your Supabase Project URL and Publishable Key.', true);
           return;
         }
         if (!url.startsWith('https://')) {
@@ -2263,44 +2352,51 @@ Sign in with this email (${inv.email}) to view and listen.`;
           return;
         }
         try {
-          const res = await fetch(`${url}/rest/v1/musafirs_kahani_memories?select=id&room=eq.${encodeURIComponent(room)}&limit=1`, {
+          const res = await fetch(`${url}/rest/v1/musafirs_kahani_memories?select=id&limit=1`, {
             headers: getAuthHeaders(key)
           });
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          if (!res.ok) {
+            const txt = await res.text().catch(() => '');
+            throw new Error(`HTTP ${res.status}${txt ? ': ' + txt.slice(0, 120) : ''}`);
+          }
           cloudConfig.connected = true;
           lsSet('musafirs_kahani_cloud', cloudConfig);
           updateCloudBadges();
-          setCloudFeedback(`Connected to room "${room}". You can now Push or Pull shared memories!`, false);
+          setCloudFeedback(`Connected to cloud as ${authUser ? authUser.email : 'user'}!`, false);
         } catch (err) {
           cloudConfig.connected = false;
           updateCloudBadges();
-          setCloudFeedback('Could not reach that Supabase table. Make sure the SQL setup has been run and the URL/key are correct.', true);
+          const msg = err && err.message ? err.message : 'Connection error';
+          if (msg.includes('401')) {
+            setCloudFeedback('Session expired (401). Please Sign Out (top-right →) and Sign In with Google again.', true);
+          } else {
+            setCloudFeedback(`Could not reach Supabase (${msg}). Make sure the Multi-User SQL setup has been run.`, true);
+          }
         }
       }
 
       async function pushAllToSupabase() {
         const { url, key, room } = getSupabaseBase();
-        if (!url || !key) {
-          setCloudFeedback('Connect your Supabase project first.', true);
+        if (!url || !key || !authUser || !authUser.email) {
+          setCloudFeedback('Sign in with Google first.', true);
           return;
         }
-        const toPush = memories.filter((m) => m.mediaData && m.mediaData.startsWith('data:'));
-        if (toPush.length === 0) {
-          setCloudFeedback('No memories to upload.', true);
-          return;
-        }
+        const myEmail = authUser.email.toLowerCase();
+        const toPush = memories.filter((m) => isOwnMemory(m) && m.mediaData && m.mediaData.startsWith('data:'));
         let okCount = 0;
-        setCloudFeedback(`Uploading ${toPush.length} memories to room "${room}"...`, false);
+        let lastErr = '';
+        setCloudFeedback(`Syncing ${toPush.length} own memories & ${invites.length} invites...`, false);
         for (const m of toPush) {
           try {
             const payload = {
               id: m.id,
               room,
+              owner_email: myEmail,
               title: m.title,
               trip: m.trip,
               location: m.location || '',
               date: m.date || '',
-              author: m.author || '',
+              author: m.author || authUser.name || '',
               type: m.type || 'photo',
               mood: m.mood || 'Awestruck',
               favorite: Boolean(m.favorite),
@@ -2315,29 +2411,33 @@ Sign in with this email (${inv.email}) to view and listen.`;
               body: JSON.stringify(payload)
             });
             if (res.ok) okCount++;
-          } catch {}
+            else lastErr = `HTTP ${res.status}: ${(await res.text().catch(() => '')).slice(0, 120)}`;
+          } catch (e) {
+            lastErr = e && e.message ? e.message : 'Network error';
+          }
         }
+        let invOk = 0;
         for (const inv of invites) {
-          await pushInviteToSupabase(inv);
+          if (await pushInviteToSupabase(inv)) invOk++;
         }
-        if (okCount > 0) {
+        if (okCount > 0 || (toPush.length === 0 && invOk === invites.length)) {
           cloudConfig.connected = true;
           updateCloudBadges();
-          setCloudFeedback(`Synced ${okCount} / ${toPush.length} memories & ${invites.length} access invites to cloud!`, false);
+          setCloudFeedback(`Synced ${okCount} / ${toPush.length} memories & ${invOk} access invites to cloud!`, false);
         } else {
-          setCloudFeedback('Upload failed. Check your Supabase table policy and connection.', true);
+          setCloudFeedback(`Upload failed (${lastErr || 'check RLS policy'}). Run the Multi-User SQL in Supabase and sign in fresh.`, true);
         }
       }
 
       async function pullFromSupabase() {
-        const { url, key, room } = getSupabaseBase();
-        if (!url || !key) {
-          setCloudFeedback('Connect your Supabase project first.', true);
+        const { url, key } = getSupabaseBase();
+        if (!url || !key || !authUser || !authUser.email) {
+          setCloudFeedback('Sign in with Google first.', true);
           return;
         }
         try {
-          setCloudFeedback(`Fetching shared memories from room "${room}"...`, false);
-          const res = await fetch(`${url}/rest/v1/musafirs_kahani_memories?room=eq.${encodeURIComponent(room)}&order=date.desc`, {
+          setCloudFeedback('Syncing your memories & shared memories...', false);
+          const res = await fetch(`${url}/rest/v1/musafirs_kahani_memories?order=date.desc`, {
             headers: getAuthHeaders(key)
           });
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -2347,6 +2447,7 @@ Sign in with this email (${inv.email}) to view and listen.`;
           for (const r of rows) {
             const mem = {
               id: r.id,
+              ownerEmail: (r.owner_email || '').toLowerCase(),
               title: r.title,
               trip: r.trip,
               location: r.location || '',
@@ -2371,9 +2472,10 @@ Sign in with this email (${inv.email}) to view and listen.`;
           renderGallery();
           if (currentView === 'trips') renderTrips();
           if (currentView === 'timeline') renderTimeline();
-          setCloudFeedback(`Pulled ${rows.length} shared memories (${added} new) from "${room}".`, false);
-        } catch {
-          setCloudFeedback('Could not pull memories. Verify URL, Anon Key, and table setup.', true);
+          setCloudFeedback(`Synced ${rows.length} cloud memories (${added} new).`, false);
+        } catch (err) {
+          const msg = err && err.message ? err.message : '';
+          setCloudFeedback(msg.includes('401') ? 'Session expired (401). Sign out and sign in with Google again.' : 'Could not pull memories. Verify Multi-User SQL setup.', true);
         }
       }
 
@@ -2429,8 +2531,17 @@ Sign in with this email (${inv.email}) to view and listen.`;
         moodBadge.className = `inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${mood.color}`;
 
         document.getElementById('viewerDateBadge').textContent = formatDate(mem.date);
+        const own = isOwnMemory(mem);
+        const recBtn = document.getElementById('viewerRecordToggleBtn');
+        const delBtn = document.getElementById('viewerDeleteBtn');
+        if (recBtn) recBtn.classList.toggle('hidden', !own);
+        if (delBtn) delBtn.classList.toggle('hidden', !own);
+
         const authEl = document.getElementById('viewerAuthorBadge');
-        if (mem.author) {
+        if (!own && mem.ownerEmail) {
+          authEl.textContent = `Shared by ${mem.author || mem.ownerEmail}`;
+          authEl.classList.remove('hidden');
+        } else if (mem.author) {
           authEl.textContent = `by ${mem.author}`;
           authEl.classList.remove('hidden');
         } else {
@@ -2671,7 +2782,7 @@ Sign in with this email (${inv.email}) to view and listen.`;
             invEditingToken = null;
           } else {
             const token = 'inv-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
-            record = { token, email, name, scope: invFormScope, allowedTrips, allowedIds, message, createdAt: new Date().toISOString() };
+            record = { token, ownerEmail: (authUser && authUser.email ? authUser.email.toLowerCase() : ''), email, name, scope: invFormScope, allowedTrips, allowedIds, message, createdAt: new Date().toISOString() };
             invites.unshift(record);
           }
           saveInvites();
@@ -3031,6 +3142,7 @@ Sign in with this email (${inv.email}) to view and listen.`;
           document.getElementById('deleteModal').classList.add('hidden');
           memories = memories.filter((m) => m.id !== idToDel);
           await dbDelete(idToDel);
+          deleteMemoryFromSupabase(idToDel);
           closeViewer();
           renderGallery();
           if (currentView === 'trips') renderTrips();
@@ -3160,6 +3272,7 @@ Sign in with this email (${inv.email}) to view and listen.`;
           if (authorVal) lsSet('musafirs_kahani_author', authorVal);
           const newMem = {
             id: 'mem-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
+            ownerEmail: (authUser && authUser.email ? authUser.email.toLowerCase() : ''),
             title: document.getElementById('inputTitle').value.trim(),
             trip: document.getElementById('inputTrip').value.trim() || 'My Trip',
             location: document.getElementById('inputLocation').value.trim(),
@@ -3176,6 +3289,7 @@ Sign in with this email (${inv.email}) to view and listen.`;
           };
           memories.unshift(newMem);
           await dbPut(newMem);
+          pushSingleMemoryToSupabase(newMem);
           closeAddModal();
           renderGallery();
           if (currentView === 'trips') renderTrips();
@@ -3191,8 +3305,7 @@ Sign in with this email (${inv.email}) to view and listen.`;
         if (saved && saved.length > 0) {
           memories = saved.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
         } else {
-          memories = SAMPLE_MEMORIES.map((m) => ({ ...m }));
-          if (db) await dbClearAndSeed(memories);
+          memories = [];
         }
         compressionPreset = lsGet('musafirs_kahani_preset', 'saver');
         compressPhotos = compressionPreset !== 'original';
@@ -3228,7 +3341,7 @@ Sign in with this email (${inv.email}) to view and listen.`;
         document.getElementById('sbCreatorEmail').value = cloudConfig.creatorEmail || '';
         updateCloudBadges();
 
-        invites = lsGet('musafirs_kahani_invites', []);
+        invites = [];
         updateInviteBadge();
         renderDemoInvitePicker();
 
@@ -3248,6 +3361,29 @@ Sign in with this email (${inv.email}) to view and listen.`;
             document.getElementById('authSubtitle').textContent = `You've been invited (${matched.email}) to view ${scopeSummary(matched)} and listen to the recorded voice feelings.`;
             document.getElementById('demoGooglePicker').classList.remove('hidden');
           }
+        }
+        if (authUser && authUser.email) {
+          const myEmail = authUser.email.toLowerCase();
+          // Ensure every Google user has creator role for their own account
+          authUser.role = 'creator';
+          // Migrate legacy ownerless local memories only for the original creator account
+          if (myEmail === (cloudConfig.creatorEmail || '').toLowerCase()) {
+            for (const m of memories) {
+              if (!m.ownerEmail) {
+                m.ownerEmail = myEmail;
+                await dbPut(m);
+              }
+            }
+          }
+          invites = lsGet(getInvitesStorageKey(), []);
+          if (invites.length === 0 && myEmail === (cloudConfig.creatorEmail || '').toLowerCase()) {
+            const legacyInvs = lsGet('musafirs_kahani_invites', []);
+            if (legacyInvs.length > 0) {
+              invites = legacyInvs.map((x) => ({ ...x, ownerEmail: myEmail }));
+              saveInvites();
+            }
+          }
+          updateInviteBadge();
         }
         showAuthGate(!authUser);
         if (authUser) {
