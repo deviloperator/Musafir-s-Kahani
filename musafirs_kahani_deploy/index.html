@@ -1926,6 +1926,84 @@ create table if not exists public.musafirs_kahani_invites (
         lsSet('musafirs_kahani_invites', invites);
         updateInviteBadge();
       }
+
+      async function pushInviteToSupabase(inv) {
+        const { url, key } = getSupabaseBase();
+        if (!url || !key || !inv) return false;
+        try {
+          const payload = {
+            token: inv.token,
+            email: (inv.email || '').toLowerCase(),
+            name: inv.name || '',
+            scope: inv.scope || 'all',
+            allowed_trips: inv.allowedTrips || [],
+            allowed_ids: inv.allowedIds || [],
+            message: inv.message || '',
+            created_at: inv.createdAt || new Date().toISOString()
+          };
+          const res = await fetch(`${url}/rest/v1/musafirs_kahani_invites`, {
+            method: 'POST',
+            headers: getAuthHeaders(key, { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' }),
+            body: JSON.stringify(payload)
+          });
+          return res.ok;
+        } catch {
+          return false;
+        }
+      }
+
+      async function deleteInviteFromSupabase(token) {
+        const { url, key } = getSupabaseBase();
+        if (!url || !key || !token) return false;
+        try {
+          const res = await fetch(`${url}/rest/v1/musafirs_kahani_invites?token=eq.${encodeURIComponent(token)}`, {
+            method: 'DELETE',
+            headers: getAuthHeaders(key)
+          });
+          return res.ok;
+        } catch {
+          return false;
+        }
+      }
+
+      async function pullInvitesFromSupabase() {
+        const { url, key } = getSupabaseBase();
+        if (!url || !key) return false;
+        try {
+          const res = await fetch(`${url}/rest/v1/musafirs_kahani_invites?select=*&order=created_at.desc`, {
+            headers: getAuthHeaders(key)
+          });
+          if (!res.ok) return false;
+          const rows = await res.json();
+          if (Array.isArray(rows)) {
+            const remote = rows.map((r) => ({
+              token: r.token,
+              email: (r.email || '').toLowerCase(),
+              name: r.name || '',
+              scope: r.scope || 'all',
+              allowedTrips: Array.isArray(r.allowed_trips) ? r.allowed_trips : [],
+              allowedIds: Array.isArray(r.allowed_ids) ? r.allowed_ids : [],
+              message: r.message || '',
+              createdAt: r.created_at || new Date().toISOString()
+            }));
+            if (authUser && authUser.role === 'creator') {
+              const byTok = new Map(remote.map((x) => [x.token, x]));
+              for (const loc of invites) {
+                if (!byTok.has(loc.token)) byTok.set(loc.token, loc);
+              }
+              invites = Array.from(byTok.values());
+            } else {
+              invites = remote;
+            }
+            saveInvites();
+            renderInvitesList();
+            return true;
+          }
+          return false;
+        } catch {
+          return false;
+        }
+      }
       function buildInviteUrl(token) {
         try {
           const base = window.location.origin && window.location.origin !== 'null'
@@ -2080,6 +2158,7 @@ Sign in with this email (${inv.email}) to view and listen.`;
             const tok = b.getAttribute('data-inv-revoke');
             invites = invites.filter((x) => x.token !== tok);
             saveInvites();
+            deleteInviteFromSupabase(tok);
             renderInvitesList();
             renderDemoInvitePicker();
             showToast('Access revoked.');
@@ -2127,7 +2206,7 @@ Sign in with this email (${inv.email}) to view and listen.`;
         if (url && key && !key.includes('PASTE_YOUR') && url.startsWith('https://')) {
           // Real Google OAuth via Supabase ONLY — zero bypass possible
           const redirectTo = window.location.origin + window.location.pathname;
-          window.location.href = `${url}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirectTo)}`;
+          window.location.href = `${url}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirectTo)}&prompt=select_account`;
           return;
         }
         showToast('Setup incomplete: paste your Supabase Publishable Key into index.html line 1030.');
@@ -2238,10 +2317,13 @@ Sign in with this email (${inv.email}) to view and listen.`;
             if (res.ok) okCount++;
           } catch {}
         }
+        for (const inv of invites) {
+          await pushInviteToSupabase(inv);
+        }
         if (okCount > 0) {
           cloudConfig.connected = true;
           updateCloudBadges();
-          setCloudFeedback(`Synced ${okCount} / ${toPush.length} memories to room "${room}". Share that room code with friends!`, false);
+          setCloudFeedback(`Synced ${okCount} / ${toPush.length} memories & ${invites.length} access invites to cloud!`, false);
         } else {
           setCloudFeedback('Upload failed. Check your Supabase table policy and connection.', true);
         }
@@ -2593,6 +2675,7 @@ Sign in with this email (${inv.email}) to view and listen.`;
             invites.unshift(record);
           }
           saveInvites();
+          pushInviteToSupabase(record);
           lastCreatedInviteUrl = buildInviteUrl(record.token);
           document.getElementById('inviteReadyTitle').textContent = `Invite ready for ${record.name || record.email} (${scopeSummary(record)})`;
           document.getElementById('inviteMailtoLink').href = buildMailtoHref(record);
@@ -3131,13 +3214,19 @@ Sign in with this email (${inv.email}) to view and listen.`;
 
         const savedCloud = lsGet('musafirs_kahani_cloud', null);
         if (savedCloud) {
-          cloudConfig = { ...cloudConfig, ...savedCloud };
-          document.getElementById('sbUrl').value = cloudConfig.url || '';
-          document.getElementById('sbKey').value = cloudConfig.key || '';
-          document.getElementById('sbRoom').value = cloudConfig.room || 'mountains-2026';
-          document.getElementById('sbCreatorEmail').value = cloudConfig.creatorEmail || '';
-          updateCloudBadges();
+          const validSaved = {};
+          if (savedCloud.url && savedCloud.url.startsWith('https://')) validSaved.url = savedCloud.url;
+          if (savedCloud.key && !savedCloud.key.includes('PASTE_YOUR')) validSaved.key = savedCloud.key;
+          if (savedCloud.room) validSaved.room = savedCloud.room;
+          if (savedCloud.creatorEmail && !savedCloud.creatorEmail.includes('YOUR_REAL_GMAIL')) validSaved.creatorEmail = savedCloud.creatorEmail;
+          if (typeof savedCloud.connected === 'boolean') validSaved.connected = savedCloud.connected;
+          cloudConfig = { ...cloudConfig, ...validSaved };
         }
+        document.getElementById('sbUrl').value = cloudConfig.url || '';
+        document.getElementById('sbKey').value = cloudConfig.key || '';
+        document.getElementById('sbRoom').value = cloudConfig.room || 'mountains-2026';
+        document.getElementById('sbCreatorEmail').value = cloudConfig.creatorEmail || '';
+        updateCloudBadges();
 
         invites = lsGet('musafirs_kahani_invites', []);
         updateInviteBadge();
@@ -3161,7 +3250,13 @@ Sign in with this email (${inv.email}) to view and listen.`;
           }
         }
         showAuthGate(!authUser);
-        if (authUser) renderGallery();
+        if (authUser) {
+          renderGallery();
+          await pullInvitesFromSupabase();
+          await pullFromSupabase();
+          applyRoleUI();
+          renderGallery();
+        }
         refreshIcons();
       }
 
